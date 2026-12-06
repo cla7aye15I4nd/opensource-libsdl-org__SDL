@@ -337,14 +337,22 @@ bool SDL_GetTrayVisible(SDL_Tray *tray)
     return tray->driver->GetTrayVisible(tray);
 }
 
-void SDL_SetTrayMenuShownCallback(SDL_TrayMenu *menu, SDL_TrayMenuShownCallback callback, void *userdata)
+bool SDL_ShowTrayMenu(SDL_Tray *tray, const SDL_FPoint *position)
 {
-    CHECK_PARAM(!menu) {
-        SDL_InvalidParamError("menu");
-        return;
-    }
+    // The desktop environment decides when to show the menu
+    return SDL_Unsupported();
+}
 
-    menu->parent_tray->driver->SetTrayMenuShownCallback(menu, callback, userdata);
+bool SDL_GetTrayIconRect(SDL_Tray *tray, SDL_Rect *rect)
+{
+    // The desktop environment doesn't report where the tray icon is
+    return SDL_Unsupported();
+}
+
+bool SDL_SetTrayMenuOpenCallback(SDL_TrayMenu *menu, SDL_TrayMenuOpenCallback callback, void *userdata)
+{
+    // The desktop environment doesn't reliably report when menus are opened and closed
+    return SDL_Unsupported();
 }
 
 void SDL_DestroyTray(SDL_Tray *tray)

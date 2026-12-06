@@ -46,9 +46,9 @@ typedef struct SDL_TrayDBus
     char *tooltip;
     SDL_Surface *surface;
 
-    SDL_TrayClickCallback l_cb;
-    SDL_TrayClickCallback r_cb;
-    SDL_TrayClickCallback m_cb;
+    SDL_TrayActivateCallback activate_cb;
+    SDL_TrayActivateCallback context_menu_cb;
+    SDL_TrayActivateCallback secondary_activate_cb;
     void *udata;
 
     bool block;
@@ -62,10 +62,6 @@ typedef struct SDL_TrayMenuDBus
     const char *menu_path;
 
     SDL_TrayEntry **array_representation;
-
-    SDL_TrayMenuShownCallback shown_cb;
-    void *shown_userdata;
-    bool shown;
 } SDL_TrayMenuDBus;
 
 typedef struct SDL_TrayEntryDBus
@@ -159,7 +155,7 @@ static DBusHandlerResult TrayHandleGetAllProps(SDL_Tray *tray, SDL_TrayDBus *tra
 
     key = "ItemIsMenu";
     menu_dbus = tray->menu ? (SDL_TrayMenuDBus *)tray->menu->internal : NULL;
-    if (menu_dbus && menu_dbus->menu_path) {
+    if (menu_dbus && menu_dbus->menu_path && !tray_dbus->activate_cb) {
         bool_value = TRUE;
     } else {
         bool_value = FALSE;
@@ -282,7 +278,7 @@ static DBusHandlerResult TrayHandleGetProp(SDL_Tray *tray, SDL_TrayDBus *tray_db
         driver->dbus->message_iter_append_basic(&variant_iter, DBUS_TYPE_STRING, &empty);
         driver->dbus->message_iter_close_container(&iter, &variant_iter);
     } else if (!SDL_strcmp(property, "ItemIsMenu")) {
-        if (menu_dbus && menu_dbus->menu_path) {
+        if (menu_dbus && menu_dbus->menu_path && !tray_dbus->activate_cb) {
             bool_value = TRUE;
         } else {
             bool_value = FALSE;
@@ -370,7 +366,7 @@ static const SDL_FPoint *TrayGetClickPosition(SDL_TrayDriverDBus *driver, DBusMe
     return position;
 }
 
-static DBusHandlerResult TrayHandleClick(SDL_Tray *tray, SDL_TrayDBus *tray_dbus, SDL_TrayDriverDBus *driver, DBusMessage *msg, SDL_TrayClickCallback callback)
+static DBusHandlerResult TrayHandleActivate(SDL_Tray *tray, SDL_TrayDBus *tray_dbus, SDL_TrayDriverDBus *driver, DBusMessage *msg, SDL_TrayActivateCallback callback)
 {
     SDL_FPoint position;
     const SDL_FPoint *click_position;
@@ -413,11 +409,11 @@ static DBusHandlerResult TrayMessageHandler(DBusConnection *connection, DBusMess
         driver->dbus->message_unref(reply);
         return DBUS_HANDLER_RESULT_HANDLED;
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "ContextMenu")) {
-        return TrayHandleClick(tray, tray_dbus, driver, msg, tray_dbus->r_cb);
+        return TrayHandleActivate(tray, tray_dbus, driver, msg, tray_dbus->context_menu_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "Activate")) {
-        return TrayHandleClick(tray, tray_dbus, driver, msg, tray_dbus->l_cb);
+        return TrayHandleActivate(tray, tray_dbus, driver, msg, tray_dbus->activate_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "SecondaryActivate")) {
-        return TrayHandleClick(tray, tray_dbus, driver, msg, tray_dbus->m_cb);
+        return TrayHandleActivate(tray, tray_dbus, driver, msg, tray_dbus->secondary_activate_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "Scroll")) {
         DBusError err;
         char *orientation;
@@ -542,6 +538,12 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
         return NULL;
     }
 
+    /* Icon activation callbacks */
+    tray_dbus->activate_cb = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_ACTIVATE_CALLBACK_POINTER, NULL);
+    tray_dbus->context_menu_cb = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER, NULL);
+    tray_dbus->secondary_activate_cb = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER, NULL);
+    tray_dbus->udata = SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_USERDATA_POINTER, NULL);
+
     /* Register */
     register_name = tray_dbus->service_name;
     if (!SDL_DBus_CallVoidMethodOnConnection(tray_dbus->connection, SNI_WATCHER_SERVICE, SNI_WATCHER_PATH, SNI_WATCHER_INTERFACE, "RegisterStatusNotifierItem", DBUS_TYPE_STRING, &register_name, DBUS_TYPE_INVALID)) {
@@ -549,12 +551,6 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
         CLEANUP2();
         return NULL;
     }
-
-    /* Icon mouse event callbacks */
-    tray_dbus->l_cb = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_LEFTCLICK_CALLBACK_POINTER, NULL);
-    tray_dbus->r_cb = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_RIGHTCLICK_CALLBACK_POINTER, NULL);
-    tray_dbus->m_cb = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_MIDDLECLICK_CALLBACK_POINTER, NULL);
-    tray_dbus->udata = SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_USERDATA_POINTER, NULL);
 
     tray_dbus->visible = true;
 
@@ -738,9 +734,6 @@ SDL_TrayMenu *CreateTrayMenu(SDL_Tray *tray)
     tray->menu->parent_entry = NULL;
     tray->menu->internal = menu_dbus;
     menu_dbus->array_representation = NULL;
-    menu_dbus->shown_cb = NULL;
-    menu_dbus->shown_userdata = NULL;
-    menu_dbus->shown = false;
 
     return tray->menu;
 }
@@ -771,9 +764,6 @@ SDL_TrayMenu *CreateTraySubmenu(SDL_TrayEntry *entry)
     menu->internal = menu_dbus;
     entry_dbus->sub_menu = menu;
     menu_dbus->array_representation = NULL;
-    menu_dbus->shown_cb = NULL;
-    menu_dbus->shown_userdata = NULL;
-    menu_dbus->shown = false;
 
     return menu;
 }
@@ -785,55 +775,6 @@ SDL_TrayMenu *GetTraySubmenu(SDL_TrayEntry *entry)
     entry_dbus = (SDL_TrayEntryDBus *)entry->internal;
 
     return entry_dbus->sub_menu;
-}
-
-static bool TrayMenuShownHandler(SDL_MenuItem *parent, SDL_DBusMenuShownEvent event, void *udata)
-{
-    SDL_Tray *tray = (SDL_Tray *)udata;
-    SDL_TrayMenu *menu;
-    SDL_TrayMenuDBus *menu_dbus;
-    bool shown;
-
-    if (parent) {
-        SDL_TrayEntry *entry = (SDL_TrayEntry *)parent->udata;
-        menu = ((SDL_TrayEntryDBus *)entry->internal)->sub_menu;
-    } else {
-        menu = tray->menu;
-    }
-    if (!menu) {
-        return false;
-    }
-    menu_dbus = (SDL_TrayMenuDBus *)menu->internal;
-
-    // Hosts may send both AboutToShow and an "opened" event, so only report the first
-    switch (event) {
-    case SDL_DBUS_MENU_ABOUT_TO_SHOW:
-        shown = true;
-        break;
-    case SDL_DBUS_MENU_OPENED:
-        if (menu_dbus->shown) {
-            return false;
-        }
-        shown = true;
-        break;
-    case SDL_DBUS_MENU_CLOSED:
-        if (!menu_dbus->shown) {
-            return false;
-        }
-        shown = false;
-        break;
-    default:
-        return false;
-    }
-    menu_dbus->shown = shown;
-
-    if (!menu_dbus->shown_cb) {
-        return false;
-    }
-
-    // The callback may modify or destroy the menu, so don't touch it after this
-    menu_dbus->shown_cb(menu_dbus->shown_userdata, menu, shown);
-    return true;
 }
 
 void TraySendNewMenu(SDL_Tray *tray, const char *new_path)
@@ -985,10 +926,6 @@ SDL_TrayEntry *InsertTrayEntryAt(SDL_TrayMenu *menu, int pos, const char *label,
         if (menu_dbus->menu_path) {
             TraySendNewMenu(tray, NULL);
         }
-    }
-
-    if (menu->parent_tray && !menu->parent_entry) {
-        SDL_DBus_RegisterMenuShownCallback(menu_dbus->menu, TrayMenuShownHandler, tray);
     }
 
     return entry;
@@ -1216,15 +1153,6 @@ void ClickTrayEntry(SDL_TrayEntry *entry)
     entry_cb(dbus_entry->item->cb_data, dbus_entry->item->udata);
 }
 
-void SetTrayMenuShownCallback(SDL_TrayMenu *menu, SDL_TrayMenuShownCallback callback, void *userdata)
-{
-    SDL_TrayMenuDBus *menu_dbus;
-
-    menu_dbus = (SDL_TrayMenuDBus *)menu->internal;
-    menu_dbus->shown_cb = callback;
-    menu_dbus->shown_userdata = userdata;
-}
-
 bool SetTrayVisible(SDL_Tray *tray, bool visible)
 {
     SDL_TrayDBus *tray_dbus;
@@ -1353,7 +1281,6 @@ SDL_TrayDriver *SDL_Tray_CreateDBusDriver(void)
     driver->SetTrayEntryEnabled = SetTrayEntryEnabled;
     driver->GetTrayEntryEnabled = GetTrayEntryEnabled;
     driver->ClickTrayEntry = ClickTrayEntry;
-    driver->SetTrayMenuShownCallback = SetTrayMenuShownCallback;
     driver->SetTrayVisible = SetTrayVisible;
     driver->GetTrayVisible = GetTrayVisible;
     driver->DestroyDriver = DestroyDriver;

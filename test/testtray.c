@@ -61,30 +61,42 @@ static void print_click_info(const SDL_FPoint *position)
     }
 }
 
-static bool SDLCALL tray2_leftclick(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
+static void print_tray_icon_rect(SDL_Tray *tray)
 {
-    SDL_Log("Left click on example tray (attempting to show menu):");
-    print_click_info(position);
-    return true;
+    SDL_Rect rect;
+
+    if (SDL_GetTrayIconRect(tray, &rect)) {
+        SDL_Log("-Tray icon rect: (%d, %d) %dx%d", rect.x, rect.y, rect.w, rect.h);
+    } else {
+        SDL_Log("-Tray icon rect not available: %s", SDL_GetError());
+    }
 }
 
-static bool SDLCALL tray2_rightclick(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
+static void SDLCALL tray2_activate(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
 {
-    SDL_Log("Right click on example tray (attempting to suppress menu):");
+    SDL_Log("Example tray activated (showing menu):");
     print_click_info(position);
-    return false;
+    print_tray_icon_rect(tray);
+    if (!SDL_ShowTrayMenu(tray, position)) {
+        SDL_Log("Couldn't show tray menu: %s", SDL_GetError());
+    }
 }
 
-static bool SDLCALL tray2_middleclick(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
+static void SDLCALL tray2_context_menu(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
 {
-    SDL_Log("Middle click on example tray (menu doesn't show for middle click):");
+    SDL_Log("Example tray context menu requested (not showing menu):");
     print_click_info(position);
-    return false;
 }
 
-static void SDLCALL tray_menu_shown(void *ptr, SDL_TrayMenu *menu, bool shown)
+static void SDLCALL tray2_secondary_activate(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
 {
-    SDL_Log(shown ? "Control tray menu shown" : "Control tray menu hidden");
+    SDL_Log("Example tray secondary activation:");
+    print_click_info(position);
+}
+
+static void SDLCALL tray_menu_open(void *ptr, SDL_TrayMenu *menu, bool open)
+{
+    SDL_Log(open ? "Control tray menu opened" : "Control tray menu closed");
 }
 
 static void SDLCALL change_vis_show(void *ptr, SDL_TrayEntry *entry)
@@ -654,9 +666,9 @@ int main(int argc, char **argv)
     SDL_PropertiesID tray2_props = SDL_CreateProperties();
     SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_ICON_POINTER, icon2);
     SDL_SetStringProperty(tray2_props, SDL_PROP_TRAY_CREATE_TOOLTIP_STRING, "SDL Tray example");
-    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_LEFTCLICK_CALLBACK_POINTER, tray2_leftclick);
-    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_RIGHTCLICK_CALLBACK_POINTER, tray2_rightclick);
-    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_MIDDLECLICK_CALLBACK_POINTER, tray2_middleclick);
+    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_ACTIVATE_CALLBACK_POINTER, tray2_activate);
+    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER, tray2_context_menu);
+    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER, tray2_secondary_activate);
     SDL_Tray *tray2 = SDL_CreateTrayWithProperties(tray2_props);
     SDL_DestroyProperties(tray2_props);
 
@@ -697,7 +709,9 @@ int main(int argc, char **argv)
 
     SDL_SetTrayEntryCallback(entry_quit, tray_quit, NULL);
     SDL_SetTrayEntryCallback(entry_close, tray_close, trays);
-    SDL_SetTrayMenuShownCallback(menu, tray_menu_shown, NULL);
+    if (!SDL_SetTrayMenuOpenCallback(menu, tray_menu_open, NULL)) {
+        SDL_Log("Couldn't set tray menu open callback: %s", SDL_GetError());
+    }
 
     SDL_InsertTrayEntryAt(menu, -1, NULL, 0);
 
