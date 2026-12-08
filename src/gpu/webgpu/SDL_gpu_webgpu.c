@@ -3418,7 +3418,7 @@ static void WEBGPU_INTERNAL_EnsureGraphicsPipelineExists(WebGPURenderer *rendere
         .depthBias = (Uint32)pipeline->createInfo.rasterizer_state.depth_bias_constant_factor,
         .depthBiasClamp = pipeline->createInfo.rasterizer_state.depth_bias_clamp,
         .depthBiasSlopeScale = pipeline->createInfo.rasterizer_state.depth_bias_slope_factor,
-        .depthCompare = SDLToWebGPU_CompareFunc[pipeline->createInfo.depth_stencil_state.compare_op],
+        .depthCompare = pipeline->createInfo.depth_stencil_state.enable_depth_test && pipeline->createInfo.depth_stencil_state.enable_depth_write ? SDLToWebGPU_CompareFunc[pipeline->createInfo.depth_stencil_state.compare_op] : WGPUCompareFunction_Always,
         .depthWriteEnabled = pipeline->createInfo.depth_stencil_state.enable_depth_write,
         .stencilBack = pipeline->createInfo.depth_stencil_state.enable_stencil_test ? (WGPUStencilFaceState){
                                                                                           .compare = SDLToWebGPU_CompareFunc[pipeline->createInfo.depth_stencil_state.back_stencil_state.compare_op],
@@ -3445,7 +3445,7 @@ static void WEBGPU_INTERNAL_EnsureGraphicsPipelineExists(WebGPURenderer *rendere
     for (int i = 0; i < pipeline->createInfo.target_info.num_color_targets; i++) {
         const SDL_GPUColorTargetDescription *targetDesc = &pipeline->createInfo.target_info.color_target_descriptions[i];
 
-        if (WEBGPU_INTERNAL_TextureFormatSupportsBlending(SDLToWebGPU_TextureFormat[targetDesc->format], renderer)) {
+        if (WEBGPU_INTERNAL_TextureFormatSupportsBlending(SDLToWebGPU_TextureFormat[targetDesc->format], renderer) && targetDesc->blend_state.enable_blend) {
             colorTargetBlendStates[i].color = (WGPUBlendComponent){
                 .dstFactor = SDLToWebGPU_BlendFactor[targetDesc->blend_state.dst_color_blendfactor],
                 .srcFactor = SDLToWebGPU_BlendFactor[targetDesc->blend_state.src_color_blendfactor],
@@ -4219,27 +4219,24 @@ static void WEBGPU_GenerateMipmaps(SDL_GPUCommandBuffer *commandBuffer, SDL_GPUT
                                                                                                   .num_levels = wgpuTextureGetMipLevelCount(texture->texture),
                                                                                                   .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
                                                                                               });
-    Uint32 currentSizeX = wgpuTextureGetWidth(texture->texture);
-    Uint32 currentSizeY = wgpuTextureGetHeight(texture->texture);
+    Uint32 width = wgpuTextureGetWidth(texture->texture);
+    Uint32 height = wgpuTextureGetHeight(texture->texture);
     for (int i = 0; i < wgpuTextureGetDepthOrArrayLayers(texture->texture); i++) {
         for (int j = 1; j < wgpuTextureGetMipLevelCount(texture->texture); j++) {
             SDL_GPUBlitRegion source = {
                 .texture = _texture,
                 .layer_or_depth_plane = i,
                 .mip_level = j - 1,
-                .w = currentSizeX,
-                .h = currentSizeY,
+                .w = SDL_max(width >> (j - 1), 1),
+                .h = SDL_max(height >> (j - 1), 1),
             };
-
-            currentSizeX /= 2;
-            currentSizeY /= 2;
 
             SDL_GPUBlitRegion destination = {
                 .texture = renderTexture,
                 .layer_or_depth_plane = i,
                 .mip_level = j,
-                .w = currentSizeX,
-                .h = currentSizeY,
+                .w = SDL_max(width >> j, 1),
+                .h = SDL_max(height >> j, 1),
             };
 
             WEBGPU_Blit(commandBuffer, &(SDL_GPUBlitInfo){
@@ -4262,12 +4259,12 @@ static void WEBGPU_GenerateMipmaps(SDL_GPUCommandBuffer *commandBuffer, SDL_GPUT
                     .layer = i,
                     .mip_level = j,
                 },
-                currentSizeX, currentSizeY, 1, false);
+                SDL_max(width >> j, 1), SDL_max(height >> j, 1), 1, false);
             WEBGPU_EndCopyPass(commandBuffer);
         }
     }
 
-    WEBGPU_INTERNAL_ReleaseTextureContainer(cmdBuf->renderer, (WebGPUTextureContainer *)renderTexture);
+    WEBGPU_INTERNAL_QueueTextureContainerForRelease(cmdBuf->renderer, (WebGPUTextureContainer *)renderTexture);
 }
 
 static SDL_GPUBuffer *WEBGPU_CreateBuffer(
