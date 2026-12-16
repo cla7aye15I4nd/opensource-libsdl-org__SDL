@@ -2830,9 +2830,9 @@ static void VULKAN_INTERNAL_FullTextureMemoryBarrier(
         sourceUsageMode,
         destinationUsageMode,
         0,
-        texture->levelCount,
+        VK_REMAINING_MIP_LEVELS,
         0,
-        texture->layerCount,
+        VK_REMAINING_ARRAY_LAYERS,
         texture);
 }
 
