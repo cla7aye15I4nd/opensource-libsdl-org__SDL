@@ -5,7 +5,7 @@ if(NOT DEFINED CMAKE_BUILD_TYPE)
 endif()
 
 # See docs/release_checklist.md
-project(SDL3 LANGUAGES C VERSION "3.5.0")
+project(SDL3 LANGUAGES C VERSION "3.5.2")
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
   set(SDL3_MAINPROJECT ON)
@@ -508,6 +508,8 @@ if(MSVC)
     endforeach(flag_var)
   endif()
 endif()
+
+set(SDL_LINKER_LANGUAGE_CXX FALSE)
 
 if(SDL_SHARED)
   add_library(SDL3-shared SHARED)
@@ -3119,6 +3121,7 @@ elseif(APPLE)
   endif()
 
 elseif(HAIKU)
+  set(SDL_LINKER_LANGUAGE_CXX TRUE)
   enable_language(CXX)
   if(SDL_AUDIO)
     set(SDL_AUDIO_DRIVER_HAIKU 1)
@@ -4658,6 +4661,7 @@ if(SDL_INSTALL)
   endif()
 
   if(ANDROID)
+    set(SDL_LINKER_LANGUAGE_CXX TRUE)
     if(TARGET SDL3-jar)
       set(SDL_INSTALL_JAVADIR "${CMAKE_INSTALL_DATAROOTDIR}/java" CACHE PATH "Path where to install java classes + java sources")
       set(PROGUARD_RULES_PATH "${CMAKE_CURRENT_SOURCE_DIR}/android-project/app/proguard-rules.pro")
