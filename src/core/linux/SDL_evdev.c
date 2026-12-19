@@ -39,6 +39,7 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <linux/input.h>
 
 #include "../../events/SDL_events_c.h"
@@ -965,7 +966,7 @@ static bool SDL_EVDEV_device_added(const char *dev_path, int udev_class)
         return false;
     }
 
-    item->fd = open(dev_path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    item->fd = SDL_EVDEV_OpenInput(dev_path, O_RDONLY);
     if (item->fd < 0) {
         SDL_LogError(SDL_LOG_CATEGORY_INPUT, "Couldn't open %s: %s", dev_path, strerror(errno));
         SDL_free(item);
@@ -1071,28 +1072,52 @@ static bool SDL_EVDEV_device_removed(const char *dev_path)
     return false;
 }
 
+int SDL_EVDEV_OpenInput(const char *path, int mode)
+{
+    int fd = open(path, mode | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        return -1;
+    }
+
+    // Set the input timestamp to CLOCK_MONOTONIC so it doesn't change with clock adjustments
+    int clock_id = CLOCK_MONOTONIC;
+    ioctl(fd, EVIOCSCLOCKID, &clock_id);
+
+    return fd;
+}
+
 Uint64 SDL_EVDEV_GetEventTimestamp(struct input_event *event)
 {
-    static Uint64 timestamp_offset;
-    Uint64 timestamp;
-    Uint64 now = SDL_GetTicksNS();
+    Uint64 timestamp = SDL_GetTicksNS();
 
-    /* The kernel internally has nanosecond timestamps, but converts it
-       to microseconds when delivering the events */
-    timestamp = event->input_event_sec;
-    timestamp *= SDL_NS_PER_SECOND;
-    timestamp += SDL_US_TO_NS(event->input_event_usec);
-
-    if (!timestamp_offset) {
-        timestamp_offset = (now - timestamp);
-    }
-    timestamp += timestamp_offset;
-
-    if (timestamp > now) {
-        timestamp_offset -= (timestamp - now);
-        timestamp = now;
+    // The event time is in CLOCK_MONOTONIC, so convert to SDL's time based on its age
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+        Uint64 current_time = (Uint64)now.tv_sec * SDL_NS_PER_SECOND + now.tv_nsec;
+        Uint64 event_time = (Uint64)event->input_event_sec * SDL_NS_PER_SECOND + SDL_US_TO_NS(event->input_event_usec);
+        if (event_time < current_time) {
+            timestamp -= (current_time - event_time);
+        }
     }
     return timestamp;
+}
+
+bool SDL_EVDEV_WriteEvent(int fd, const struct input_event *event)
+{
+    struct input_event events[2];
+
+    // Add EV_SYN so it's delivered immediately and not mixed with other reports
+    SDL_zeroa(events);
+    events[0].type = event->type;
+    events[0].code = event->code;
+    events[0].value = event->value;
+    events[1].type = EV_SYN;
+    events[1].code = SYN_REPORT;
+    events[1].value = 0;
+    if (write(fd, events, sizeof(events)) < 0) {
+        return false;
+    }
+    return true;
 }
 
 #endif // SDL_INPUT_LINUXEV
