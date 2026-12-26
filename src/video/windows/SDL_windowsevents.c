@@ -1667,7 +1667,16 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_XBUTTONDOWN:
     case WM_XBUTTONDBLCLK:
     {
-        /* SDL_Mouse *mouse = SDL_GetMouse(); */
+        // If the mouse is captured and the button is released outside the client area,
+        // don't pass the click to DefWindowProc(), which would open the system menu
+        if (msg == WM_RBUTTONUP && GetCapture() == hwnd) {
+            RECT rect;
+            POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            if (GetClientRect(hwnd, &rect) && !PtInRect(&rect, pt)) {
+                returnCode = 0;
+            }
+        }
+
         if (!data->videodata->raw_mouse_enabled) {
             if (GetMouseMessageSource((ULONG)GetMessageExtraInfo()) == SDL_MOUSE_EVENT_SOURCE_MOUSE &&
                 lParam != data->last_pointer_update) {
@@ -2055,7 +2064,17 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 w = rect.right;
                 h = rect.bottom;
 
+                bool resized = false;
+                if (w != data->window->w || h != data->window->h) {
+                    resized = true;
+                }
+
                 SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_RESIZED, w, h);
+
+                if (resized && data->in_modal_loop) {
+                    // Make sure we render with the new size immediately
+                    SDL_OnWindowLiveResizeUpdate(data->window);
+                }
             }
         }
 
