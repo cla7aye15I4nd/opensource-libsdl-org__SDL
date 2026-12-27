@@ -4982,7 +4982,9 @@ void SDL_QuitVideo(void)
 #endif
     SDL_QuitTouch();
     SDL_QuitMouse();
+#if 0 // This was moved to the end so video quit can remove keyboards and keymaps
     SDL_QuitKeyboard();
+#endif
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
 
     SDL_EnableScreenSaver();
@@ -5020,6 +5022,9 @@ void SDL_QuitVideo(void)
     }
     _this->free(_this);
     _this = NULL;
+
+    // This needs to happen after the video driver has removed its keyboards and stopped sending key events
+    SDL_QuitKeyboard();
 
     // This needs to happen after the video subsystem has removed pen data
     SDL_QuitPen();
