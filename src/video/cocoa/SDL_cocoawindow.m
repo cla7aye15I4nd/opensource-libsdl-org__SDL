@@ -1415,9 +1415,6 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
         }
     }
 
-    // Check to see if someone updated the clipboard
-    Cocoa_CheckClipboardUpdate(_data.videodata);
-
     if (isFullscreenSpace && !window->fullscreen_exclusive) {
         Cocoa_ToggleFullscreenSpaceMenuVisibility(window);
     } else if (!isFullscreenSpace && ![NSMenu menuBarVisible]) {
@@ -2865,7 +2862,7 @@ void Cocoa_SetWindowAspectRatio(SDL_VideoDevice *_this, SDL_Window *window)
             SDL_CalculateFraction(window->max_aspect, &numerator, &denominator);
             [windata.nswindow setContentAspectRatio:NSMakeSize(numerator, denominator)];
         } else {
-            [windata.nswindow setContentAspectRatio:NSMakeSize(0, 0)];
+            [windata.nswindow setContentResizeIncrements:NSMakeSize(1, 1)];
         }
     }
 }
