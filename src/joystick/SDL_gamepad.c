@@ -1482,6 +1482,11 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
                     product == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS ||
                     product == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS_2_4G)) {
             SDL_strlcat(mapping_string, "paddle1:b12,paddle2:b11,", sizeof(mapping_string));
+        } else if (vendor == USB_VENDOR_8BITDO &&
+                   product == USB_PRODUCT_8BITDO_ULTIMATE3 &&
+                   // The Ultimate 3E uses the Ultimate 3 PID over USB, where it's handled by the Xbox One driver
+                   SDL_GetGamepadTypeFromGUID(guid, NULL) != SDL_GAMEPAD_TYPE_XBOXONE) {
+            SDL_strlcat(mapping_string, "paddle1:b12,paddle2:b11,paddle3:b14,paddle4:b13,misc1:b15,", sizeof(mapping_string));
         } else {
             switch (SDL_GetGamepadTypeFromGUID(guid, NULL)) {
             case SDL_GAMEPAD_TYPE_PS4:
